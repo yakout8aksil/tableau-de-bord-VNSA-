@@ -1,0 +1,78 @@
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+from reportlab.lib.pagesizes import letter
+from reportlab.pdfgen import canvas
+import io
+
+st.set_page_config(page_title="VNSA Pilote Expert", layout="wide")
+
+# --- INITIALISATION ---
+if 'data' not in st.session_state:
+    st.session_state.data = {
+        "Collecte": pd.DataFrame(columns=["Date", "Secteur", "Tonnage", "Bacs_Debordants", "Temps_Min"]),
+        "Balayage": pd.DataFrame(columns=["Date", "Zone", "Km_Balayes", "Agents_Mobilises", "Kg_Dechets"]),
+        "Flotte": pd.DataFrame(columns=["Vehicule", "Statut", "Km", "Conso_L", "Maintenance"]),
+        "RH": pd.DataFrame(columns=["Date", "Equipe", "Present", "Absents", "Heures_Sup"])
+    }
+
+# --- FONCTION PDF ---
+def export_to_pdf(df, title):
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=letter)
+    c.drawString(50, 750, f"Rapport VNSA: {title}")
+    text = c.beginText(50, 730)
+    for line in df.to_string().split('\n'):
+        text.textLine(line)
+    c.drawText(text)
+    c.showPage()
+    c.save()
+    return buffer.getvalue()
+
+# --- SIDEBAR (IMPORT) ---
+st.sidebar.title("🏢 Modules VNSA")
+module = st.sidebar.radio("Navigation :", ["Accueil", "Technique & Collecte", "Plan de Balayage", "Gestion de Flotte", "Ressources Humaines"])
+
+uploaded_file = st.sidebar.file_uploader("Importer Excel", type=["xlsx"])
+if uploaded_file:
+    # Importe la feuille correspondant au module
+    df_import = pd.read_excel(uploaded_file)
+    key = module.split(" ")[-1] if module != "Technique & Collecte" else "Collecte"
+    st.session_state.data[key] = df_import
+    st.sidebar.success("Données importées !")
+
+# --- LOGIQUE MODULES ---
+if module == "Accueil":
+    st.title("🚀 Pilotage VNSA")
+    st.write("Bienvenue. Choisissez un module dans le menu latéral.")
+
+else:
+    # Définition de la clé de données pour chaque module
+    key = "Collecte" if module == "Technique & Collecte" else ("Balayage" if module == "Plan de Balayage" else ("Flotte" if module == "Gestion de Flotte" else "RH"))
+    
+    st.header(f"Module : {module}")
+    st.session_state.data[key] = st.data_editor(st.session_state.data[key], num_rows="dynamic", use_container_width=True)
+    
+    # Indicateurs automatiques
+    if not st.session_state.data[key].empty:
+        df = st.session_state.data[key]
+        st.subheader("Analyse des données")
+        
+        # Graphique dynamique basé sur le module
+        if "Tonnage" in df.columns:
+            fig = px.bar(df, x="Date", y="Tonnage", title="Performance Tonnage")
+            st.plotly_chart(fig, use_container_width=True)
+        elif "Km_Balayes" in df.columns:
+            fig = px.line(df, x="Date", y="Km_Balayes", title="Évolution Balayage")
+            st.plotly_chart(fig, use_container_width=True)
+        
+        # Export PDF
+        pdf_data = export_to_pdf(df, module)
+        st.download_button("Exporter en PDF", pdf_data, f"rapport_{key}.pdf", "application/pdf")
+
+# --- SAUVEGARDE GLOBALE ---
+if st.sidebar.button("💾 Tout sauvegarder en CSV"):
+    for nom, df in st.session_state.data.items():
+        df.to_csv(f"data_{nom}.csv", index=False)
+    st.sidebar.success("Sauvegarde réussie !")
+
